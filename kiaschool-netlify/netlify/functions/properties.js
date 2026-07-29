@@ -76,15 +76,17 @@ exports.handler = async function (event) {
 
     const seen = new Set();
     const all = [];
+    const debugInfo = [];
 
     await Promise.all(
       pts.map(async ([pla, pln]) => {
         try {
-          const r = await fetch(
-            `https://www.onemap.gov.sg/api/public/revgeocode?location=${pla},${pln}&token=${token}&buffer=500&addressType=All&otherFeatures=N`
-          );
+          const url = `https://www.onemap.gov.sg/api/public/revgeocode?location=${pla},${pln}&token=${token}&buffer=500&addressType=All&otherFeatures=N`;
+          const r = await fetch(url);
+          const rawText = await r.text();
+          debugInfo.push({ status: r.status, url: url.slice(0, 80), body: rawText.slice(0, 200) });
           if (!r.ok) return;
-          const d = await r.json();
+          const d = JSON.parse(rawText);
           (d.GeocodeInfo || []).forEach((p) => {
             if (!p.POSTALCODE || p.POSTALCODE === 'NIL') return;
             if (seen.has(p.POSTALCODE)) return;
@@ -97,7 +99,7 @@ exports.handler = async function (event) {
             all.push({ ...p, _dist: Math.round(dist) });
           });
         } catch (e) {
-          // silently skip failed sub-calls
+          debugInfo.push({ error: e.message });
         }
       })
     );
@@ -109,7 +111,7 @@ exports.handler = async function (event) {
     return {
       statusCode: 200,
       headers,
-      body: JSON.stringify({ properties, count: properties.length }),
+      body: JSON.stringify({ properties, count: properties.length, _debug: debugInfo }),
     };
   } catch (e) {
     return { statusCode: 500, headers, body: JSON.stringify({ error: e.message }) };
